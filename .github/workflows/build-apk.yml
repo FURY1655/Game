@@ -22,10 +22,10 @@ jobs:
           test -f elmansy-dominos.zip
           unzip -q -o elmansy-dominos.zip
           test -f elmansy-dominos/app/pubspec.yaml
+          test -f elmansy-dominos/app/lib/main.dart
+          test -f elmansy-dominos/app/android/app/src/main/AndroidManifest.xml
           rm -rf app
           cp -a elmansy-dominos/app ./app
-          test -f app/lib/main.dart
-          test -f app/pubspec.yaml
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -39,34 +39,17 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Prepare Android project
-        working-directory: app
+      - name: Ensure INTERNET permission in AndroidManifest
         run: |
-          if [ -f android/app/src/main/AndroidManifest.xml ]; then
-            cp android/app/src/main/AndroidManifest.xml /tmp/AndroidManifest.xml
-          fi
-
-          if [ ! -d android ]; then
-            flutter create --platforms=android --org com.elmansy --project-name elmansy_dominos .
-          fi
-
-          if [ -f /tmp/AndroidManifest.xml ]; then
-            cp /tmp/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
-          fi
-
-          if [ -f android/app/src/main/AndroidManifest.xml ]; then
-            if ! grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml; then
-              python3 -c '
+          python3 -c '
 from pathlib import Path
-p = Path("android/app/src/main/AndroidManifest.xml")
+p = Path("app/android/app/src/main/AndroidManifest.xml")
 txt = p.read_text(encoding="utf-8")
 perm = "    <uses-permission android:name=\"android.permission.INTERNET\"/>\n"
-if "<manifest" in txt:
+if "android.permission.INTERNET" not in txt and "<manifest" in txt:
     idx = txt.find(">", txt.find("<manifest")) + 1
     p.write_text(txt[:idx] + "\n" + perm + txt[idx:], encoding="utf-8")
 '
-            fi
-          fi
 
       - name: Install dependencies
         working-directory: app
@@ -74,12 +57,7 @@ if "<manifest" in txt:
 
       - name: Generate launcher icons
         working-directory: app
-        run: |
-          if grep -q "flutter_launcher_icons:" pubspec.yaml; then
-            dart run flutter_launcher_icons
-          else
-            echo "flutter_launcher_icons not configured in pubspec.yaml, skipping."
-          fi
+        run: dart run flutter_launcher_icons
 
       - name: Analyze Flutter project
         working-directory: app
