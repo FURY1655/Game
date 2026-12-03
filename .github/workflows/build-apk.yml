@@ -27,11 +27,13 @@ jobs:
       - name: Build APK
         working-directory: app
         run: |
-          flutter create --platforms=android .
           M=android/app/src/main/AndroidManifest.xml
-          grep -q "android.permission.INTERNET" $M || \
-            sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' $M
+          cp $M /tmp/AndroidManifest.xml
+          flutter create --platforms=android --org com.elmansy --project-name elmansy_dominos .
+          cp /tmp/AndroidManifest.xml $M
+          grep -q "android.permission.INTERNET" $M
           flutter pub get
+          dart run flutter_launcher_icons
           flutter build apk --release \
             --dart-define=SERVER_URL=wss://elmansy-dominos.onrender.com
 
