@@ -8,7 +8,7 @@ import 'theme.dart';
 
 // Set at build time:  --dart-define=SERVER_URL=wss://your-server.onrender.com
 const String kServerUrl =
-    String.fromEnvironment('SERVER_URL', defaultValue: 'wss://YOUR-SERVER.onrender.com');
+    String.fromEnvironment('SERVER_URL', defaultValue: 'wss://elmansy-dominos.onrender.com');
 
 
 void main() => runApp(const DominoApp());
