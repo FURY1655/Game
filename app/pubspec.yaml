@@ -1,0 +1,33 @@
+name: elmansy_dominos
+description: ELMANSY DOMINOS - 1v1 online domino game
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  web_socket_channel: ^3.0.0
+
+dev_dependencies:
+  flutter_launcher_icons: ^0.14.1
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon/icon.png"
+  adaptive_icon_background: "#0B0B0B"
+  adaptive_icon_foreground: "assets/icon/icon_fg.png"
+  min_sdk_android: 21
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/owner.jpg
+  fonts:
+    - family: Cardo
+      fonts:
+        - asset: assets/fonts/Cardo-Bold.ttf
+          weight: 700
