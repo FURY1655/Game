@@ -1,4 +1,3 @@
-
 name: Build APK
 
 on:
@@ -40,13 +39,34 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Generate Android project
+      - name: Prepare Android project
         working-directory: app
         run: |
-          cp android/app/src/main/AndroidManifest.xml /tmp/AndroidManifest.xml
-          flutter create --platforms=android --org com.elmansy --project-name elmansy_dominos .
-          cp /tmp/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
-          grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml
+          if [ -f android/app/src/main/AndroidManifest.xml ]; then
+            cp android/app/src/main/AndroidManifest.xml /tmp/AndroidManifest.xml
+          fi
+
+          if [ ! -d android ]; then
+            flutter create --platforms=android --org com.elmansy --project-name elmansy_dominos .
+          fi
+
+          if [ -f /tmp/AndroidManifest.xml ]; then
+            cp /tmp/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          fi
+
+          if [ -f android/app/src/main/AndroidManifest.xml ]; then
+            if ! grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml; then
+              python3 -c '
+from pathlib import Path
+p = Path("android/app/src/main/AndroidManifest.xml")
+txt = p.read_text(encoding="utf-8")
+perm = "    <uses-permission android:name=\"android.permission.INTERNET\"/>\n"
+if "<manifest" in txt:
+    idx = txt.find(">", txt.find("<manifest")) + 1
+    p.write_text(txt[:idx] + "\n" + perm + txt[idx:], encoding="utf-8")
+'
+            fi
+          fi
 
       - name: Install dependencies
         working-directory: app
@@ -54,7 +74,12 @@ jobs:
 
       - name: Generate launcher icons
         working-directory: app
-        run: dart run flutter_launcher_icons
+        run: |
+          if grep -q "flutter_launcher_icons:" pubspec.yaml; then
+            dart run flutter_launcher_icons
+          else
+            echo "flutter_launcher_icons not configured in pubspec.yaml, skipping."
+          fi
 
       - name: Analyze Flutter project
         working-directory: app
