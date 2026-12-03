@@ -1,0 +1,68 @@
+name: Unzip and Build APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'elmansy-dominos.zip'
+      - 'owner.jpg'
+      - '.github/workflows/unzip-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: |
+          unzip -q -o elmansy-dominos.zip -d _tmp
+          cp -r _tmp/elmansy-dominos/app _tmp/elmansy-dominos/server _tmp/elmansy-dominos/README.md .
+          rm -rf _tmp
+
+      - name: Commit extracted files
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add app server README.md
+          git commit -m "Extract project from zip" || echo "nothing to commit"
+          git push
+
+      - name: Use my photo
+        run: |
+          if [ -f owner.jpg ]; then cp owner.jpg app/assets/owner.jpg; echo "using owner.jpg"; fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android scaffold
+        working-directory: app
+        run: |
+          flutter create . --platforms=android --org com.elmansy.dominos --project-name elmansy_dominos
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' android/app/src/main/AndroidManifest.xml
+          sed -i 's|android:label="[^"]*"|android:label="ELMANSY DOMINOS"|' android/app/src/main/AndroidManifest.xml
+
+      - name: Build release APK
+        working-directory: app
+        run: |
+          flutter pub get
+          dart run flutter_launcher_icons
+          URL="${{ vars.SERVER_URL }}"
+          if [ -z "$URL" ]; then URL="wss://YOUR-SERVER.onrender.com"; fi
+          flutter build apk --release --dart-define=SERVER_URL=$URL
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elmansy-dominos-apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk
