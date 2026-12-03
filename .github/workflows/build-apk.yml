@@ -41,15 +41,15 @@ jobs:
 
       - name: Ensure INTERNET permission in AndroidManifest
         run: |
-          python3 -c '
-from pathlib import Path
-p = Path("app/android/app/src/main/AndroidManifest.xml")
-txt = p.read_text(encoding="utf-8")
-perm = "    <uses-permission android:name=\"android.permission.INTERNET\"/>\n"
-if "android.permission.INTERNET" not in txt and "<manifest" in txt:
-    idx = txt.find(">", txt.find("<manifest")) + 1
-    p.write_text(txt[:idx] + "\n" + perm + txt[idx:], encoding="utf-8")
-'
+          python3 - << 'EOF'
+          from pathlib import Path
+          p = Path("app/android/app/src/main/AndroidManifest.xml")
+          txt = p.read_text(encoding="utf-8")
+          perm = '    <uses-permission android:name="android.permission.INTERNET"/>\n'
+          if "android.permission.INTERNET" not in txt and "<manifest" in txt:
+              idx = txt.find(">", txt.find("<manifest")) + 1
+              p.write_text(txt[:idx] + "\n" + perm + txt[idx:], encoding="utf-8")
+          EOF
 
       - name: Install dependencies
         working-directory: app
