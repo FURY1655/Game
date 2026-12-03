@@ -1,4 +1,6 @@
+
 name: Build APK
+
 on:
   workflow_dispatch:
   push:
@@ -7,37 +9,66 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      SERVER_URL: wss://elmansy-dominos.onrender.com
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Extract project from zip
+      - name: Extract project from ZIP
         run: |
-          unzip -o elmansy-dominos.zip
-          cp -r elmansy-dominos/* . || true
+          test -f elmansy-dominos.zip
+          unzip -q -o elmansy-dominos.zip
+          test -f elmansy-dominos/app/pubspec.yaml
+          rm -rf app
+          cp -a elmansy-dominos/app ./app
+          test -f app/lib/main.dart
+          test -f app/pubspec.yaml
 
-      - uses: actions/setup-java@v4
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '17'
 
-      - uses: subosito/flutter-action@v2
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
 
-      - name: Build APK
+      - name: Generate Android project
         working-directory: app
         run: |
-          M=android/app/src/main/AndroidManifest.xml
-          cp $M /tmp/AndroidManifest.xml
+          cp android/app/src/main/AndroidManifest.xml /tmp/AndroidManifest.xml
           flutter create --platforms=android --org com.elmansy --project-name elmansy_dominos .
-          cp /tmp/AndroidManifest.xml $M
-          grep -q "android.permission.INTERNET" $M
-          flutter pub get
-          dart run flutter_launcher_icons
-          flutter build apk --release \
-            --dart-define=SERVER_URL=wss://elmansy-dominos.onrender.com
+          cp /tmp/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml
 
-      - uses: actions/upload-artifact@v4
+      - name: Install dependencies
+        working-directory: app
+        run: flutter pub get
+
+      - name: Generate launcher icons
+        working-directory: app
+        run: dart run flutter_launcher_icons
+
+      - name: Analyze Flutter project
+        working-directory: app
+        run: flutter analyze --no-pub
+
+      - name: Build release APK
+        working-directory: app
+        run: |
+          flutter build apk --release \
+            --dart-define=SERVER_URL="${SERVER_URL}"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
-          name: elmansy-dominos-apk
+          name: ELMANSY-DOMINOS-APK
           path: app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
