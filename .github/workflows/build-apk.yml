@@ -1,12 +1,8 @@
 name: Build APK
-
 on:
+  workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - 'app/**'
-      - '.github/workflows/build-apk.yml'
-  workflow_dispatch:
 
 jobs:
   build:
@@ -14,30 +10,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Extract project from zip
+        run: |
+          unzip -o elmansy-dominos.zip
+          cp -r elmansy-dominos/* . || true
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: 17
 
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
 
-      - name: Generate android folder
-        working-directory: app
-        run: flutter create . --platforms=android --project-name elmansy_dominos --org com.elmansy
-
-      - name: Get packages
-        working-directory: app
-        run: flutter pub get
-
-      - name: Generate launcher icons
-        working-directory: app
-        run: dart run flutter_launcher_icons
-
       - name: Build APK
         working-directory: app
-        run: flutter build apk --release --dart-define=SERVER_URL=wss://elmansy-dominos.onrender.com
+        run: |
+          flutter create --platforms=android .
+          M=android/app/src/main/AndroidManifest.xml
+          grep -q "android.permission.INTERNET" $M || \
+            sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' $M
+          flutter pub get
+          flutter build apk --release \
+            --dart-define=SERVER_URL=wss://elmansy-dominos.onrender.com
 
       - uses: actions/upload-artifact@v4
         with:
