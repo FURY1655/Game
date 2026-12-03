@@ -39,16 +39,38 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Ensure INTERNET permission in AndroidManifest
+      - name: Migrate AndroidManifest to v2 embedding and ensure INTERNET
         run: |
           python3 - << 'EOF'
+          import re
           from pathlib import Path
+
           p = Path("app/android/app/src/main/AndroidManifest.xml")
           txt = p.read_text(encoding="utf-8")
-          perm = '    <uses-permission android:name="android.permission.INTERNET"/>\n'
+
+          # إزالة FlutterApplication القديم إذا كان موجوداً
+          txt = re.sub(r'\s*android:name="io\.flutter\.app\.FlutterApplication"', "", txt)
+
+          # ضمان وجود صلاحية INTERNET
           if "android.permission.INTERNET" not in txt and "<manifest" in txt:
+              perm = '    <uses-permission android:name="android.permission.INTERNET"/>\n'
               idx = txt.find(">", txt.find("<manifest")) + 1
-              p.write_text(txt[:idx] + "\n" + perm + txt[idx:], encoding="utf-8")
+              txt = txt[:idx] + "\n" + perm + txt[idx:]
+
+          # ضبط flutterEmbedding على 2 داخل <application>
+          meta_tag = '        <meta-data\n            android:name="flutterEmbedding"\n            android:value="2" />'
+          if 'android:name="flutterEmbedding"' in txt:
+              txt = re.sub(
+                  r'(<meta-data\s+android:name="flutterEmbedding"\s+android:value=")[^"]*(")',
+                  r'\g<1>2\2',
+                  txt,
+                  flags=re.DOTALL,
+              )
+          elif "<application" in txt:
+              app_end = txt.find(">", txt.find("<application")) + 1
+              txt = txt[:app_end] + "\n" + meta_tag + txt[app_end:]
+
+          p.write_text(txt, encoding="utf-8")
           EOF
 
       - name: Install dependencies
