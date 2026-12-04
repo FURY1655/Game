@@ -1,0 +1,183 @@
+# ELMANSY DOMINOS - unzip + build APK on GitHub
+#
+# How it works:
+#   1) If you upload a .zip of the project to the repo root, this workflow unzips it,
+#      commits the extracted files, and deletes the zip.
+#   2) It checks the server code, builds the Android APK, and publishes it as:
+#        - an artifact on the workflow run, and
+#        - a GitHub Release (easy to download from your phone).
+#
+# Optional repository settings (Settings -> Secrets and variables -> Actions):
+#   Variables: SERVER_URL          e.g. wss://elmansy-dominos.onrender.com
+#   Secrets:   TURN_URL, TURN_USERNAME, TURN_CREDENTIAL   (better voice chat on mobile data)
+#              DEBUG_KEYSTORE_B64  (keeps the same signing key so updates install over old versions)
+
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ---------------------------------------------------------------- unzip
+      - name: Unzip uploaded project (any .zip in the repo root)
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zips=(*.zip)
+          if [ ${#zips[@]} -eq 0 ]; then
+            echo "No zip found - building the files already in the repo."
+            exit 0
+          fi
+          for z in "${zips[@]}"; do
+            echo "Unpacking $z"
+            tmp=$(mktemp -d)
+            unzip -q -o "$z" -d "$tmp"
+            rm -rf "$tmp/__MACOSX"
+            # the project may sit at the zip root or inside one folder
+            pub=$(find "$tmp" -path '*/app/pubspec.yaml' -not -path '*/__MACOSX/*' -print -quit || true)
+            if [ -z "$pub" ]; then
+              echo "::error::$z does not contain app/pubspec.yaml"
+              exit 1
+            fi
+            src=$(dirname "$(dirname "$pub")")
+            # .github is skipped: GitHub does not let the workflow token change workflow files
+            ( cd "$src" && tar --exclude='./.git' --exclude='./.github' -cf - . ) | tar -xf -
+            git rm -q --cached --ignore-unmatch "$z" || true
+            rm -f "$z"
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing new to commit."
+          else
+            git commit -q -m "Unpack uploaded project zip [skip ci]"
+            git push
+          fi
+
+      # ---------------------------------------------------------------- server check
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check server code
+        working-directory: server
+        run: |
+          npm install --no-audit --no-fund
+          node --check index.js
+          # start it for a few seconds and hit /health
+          PORT=8099 node index.js & pid=$!
+          sleep 2
+          curl -fsS http://localhost:8099/health
+          kill $pid
+
+      # ---------------------------------------------------------------- flutter
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android project files
+        working-directory: app
+        run: |
+          set -euo pipefail
+          # optional: owner photo placed at the repo root
+          if [ -f ../owner.jpg ]; then cp ../owner.jpg assets/owner.jpg; fi
+          cp android/app/src/main/AndroidManifest.xml /tmp/AndroidManifest.xml
+          # fills in everything missing under android/ (gradle files, MainActivity, styles...)
+          flutter create --platforms=android --org com.elmansy --project-name elmansy_dominos .
+          cp /tmp/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          rm -rf test   # template test refers to a sample app that does not exist here
+          # flutter_webrtc / shared_preferences need Android 7.0 (API 24) or newer
+          for f in android/app/build.gradle android/app/build.gradle.kts; do
+            [ -f "$f" ] || continue
+            sed -i -E 's/minSdk(Version)?[[:space:]]*=?[[:space:]]*flutter\.minSdkVersion/minSdk = 24/' "$f"
+            echo "---- $f"; grep -n "minSdk" "$f" || true
+          done
+
+      - name: Get packages and app icon
+        working-directory: app
+        run: |
+          flutter pub get
+          dart run flutter_launcher_icons
+
+      - name: Signing key
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.android
+          if [ -n "${DEBUG_KEYSTORE_B64:-}" ]; then
+            echo "$DEBUG_KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+            echo "Using the saved signing key."
+          else
+            keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey \
+              -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            mkdir -p keystore-out
+            base64 -w0 ~/.android/debug.keystore > keystore-out/DEBUG_KEYSTORE_B64.txt
+            echo "::warning::New signing key generated. To install future updates over this version, save keystore-out/DEBUG_KEYSTORE_B64.txt (artifact, private repos only) as the secret DEBUG_KEYSTORE_B64."
+          fi
+
+      - name: Build APK
+        working-directory: app
+        env:
+          SERVER_URL: ${{ vars.SERVER_URL || 'wss://elmansy-dominos.onrender.com' }}
+          TURN_URL: ${{ secrets.TURN_URL }}
+          TURN_USERNAME: ${{ secrets.TURN_USERNAME }}
+          TURN_CREDENTIAL: ${{ secrets.TURN_CREDENTIAL }}
+        run: |
+          set -euo pipefail
+          flutter build apk --release \
+            --dart-define=SERVER_URL="$SERVER_URL" \
+            --dart-define=TURN_URL="$TURN_URL" \
+            --dart-define=TURN_USERNAME="$TURN_USERNAME" \
+            --dart-define=TURN_CREDENTIAL="$TURN_CREDENTIAL"
+          ver=$(grep -E '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
+          mkdir -p ../dist
+          cp build/app/outputs/flutter-apk/app-release.apk "../dist/ELMANSY-DOMINOS-v${ver}-build${{ github.run_number }}.apk"
+          ls -la ../dist
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ELMANSY-DOMINOS-apk
+          path: dist/*.apk
+
+      - name: Upload new signing key (private repos only)
+        if: ${{ github.event.repository.private && hashFiles('keystore-out/DEBUG_KEYSTORE_B64.txt') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: signing-key-save-as-secret
+          path: keystore-out/DEBUG_KEYSTORE_B64.txt
+          retention-days: 3
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: ELMANSY DOMINOS build ${{ github.run_number }}
+          body: Android APK built from ${{ github.sha }}. Download the .apk below and install it on your phone.
+          files: dist/*.apk
