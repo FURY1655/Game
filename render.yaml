@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: elmansy-dominos        # => https://elmansy-dominos.onrender.com  (wss://elmansy-dominos.onrender.com in the app)
+    runtime: node
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    plan: free                   # free sleeps after 15 min idle; use "starter" for always-on

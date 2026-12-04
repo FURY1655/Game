@@ -1,0 +1,13 @@
+node_modules/
+app/build/
+app/.dart_tool/
+app/.flutter-plugins*
+app/.packages
+app/pubspec.lock
+app/android/.gradle/
+app/android/local.properties
+app/android/key.properties
+dist/
+keystore-out/
+*.keystore
+*.jks
