@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'logo.dart';
 import 'theme.dart';
 
+/// Opening screen: the word ELMANSY spins in, settles, and soft golden rays turn slowly behind it.
 class SplashScreen extends StatefulWidget {
   final Widget next;
   const SplashScreen({super.key, required this.next});
@@ -12,24 +12,31 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMixin {
-  late final AnimationController _photo =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
-  late final AnimationController _glow =
+  // spin-in of the word
+  late final AnimationController _intro =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 2600));
+  // slow, endless rotation of the rays
+  late final AnimationController _rays =
+      AnimationController(vsync: this, duration: const Duration(seconds: 28));
+  // calm breathing of the glow + the light sweep across the letters
+  late final AnimationController _breath =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 3200));
   bool _went = false;
 
   @override
   void initState() {
     super.initState();
-    _photo.forward();
-    _glow.repeat(reverse: true);
-    Future.delayed(const Duration(milliseconds: 5600), _go);
+    _intro.forward();
+    _rays.repeat();
+    _breath.repeat();
+    Future.delayed(const Duration(milliseconds: 5200), _go);
   }
 
   @override
   void dispose() {
-    _photo.dispose();
-    _glow.dispose();
+    _intro.dispose();
+    _rays.dispose();
+    _breath.dispose();
     super.dispose();
   }
 
@@ -45,8 +52,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
     );
   }
 
-  double _seg(double a, double b, Curve c) =>
-      c.transform(((_photo.value - a) / (b - a)).clamp(0.0, 1.0).toDouble());
+  double _seg(double v, double a, double b, Curve c) => c.transform(((v - a) / (b - a)).clamp(0.0, 1.0).toDouble());
 
   @override
   Widget build(BuildContext context) {
@@ -55,115 +61,172 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
       body: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _go,
-        child: Container(
-          width: double.infinity,
-          height: double.infinity,
-          decoration: const BoxDecoration(
-            gradient: RadialGradient(
-              center: Alignment(0, -0.35),
-              radius: 1.0,
-              colors: [Color(0xFF2B2721), ink],
-            ),
-          ),
-          child: SafeArea(
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_intro, _rays, _breath]),
+          builder: (context, _) {
+            final v = _intro.value;
+            final spin = _seg(v, 0.0, 0.72, Curves.easeOutCubic); // 0 -> 1
+            final appear = _seg(v, 0.0, 0.25, Curves.easeOut);
+            final raysIn = _seg(v, 0.45, 1.0, Curves.easeInOut);
+            final breath = 0.5 - 0.5 * math.cos(2 * math.pi * _breath.value); // 0..1..0
+            final angle = (1 - spin) * 2 * math.pi; // one full turn, slowing down to rest
+            final scale = 0.72 + 0.28 * spin;
+
+            // light sweep across the letters, once per breath after the word has landed
+            final sweepT = v < 0.75 ? -1.0 : (_breath.value / 0.45).clamp(0.0, 1.0).toDouble();
+            final sweep = -1.2 + 2.4 * Curves.easeInOut.transform(sweepT < 0 ? 0 : sweepT);
+
+            final word = ShaderMask(
+              blendMode: BlendMode.srcIn,
+              shaderCallback: (r) => goldGradient.createShader(r),
+              child: const Text(
+                'ELMANSY',
+                style: TextStyle(
+                  fontFamily: 'Cardo',
+                  fontWeight: FontWeight.w700,
+                  fontSize: 60,
+                  letterSpacing: 8,
+                  height: 1.1,
+                  color: Colors.white,
+                ),
+              ),
+            );
+
+            final shined = sweepT < 0
+                ? word
+                : ShaderMask(
+                    blendMode: BlendMode.srcATop,
+                    shaderCallback: (r) => LinearGradient(
+                      begin: const Alignment(-1, -0.3),
+                      end: const Alignment(1, 0.3),
+                      colors: const [Color(0x00FFF6D5), Color(0xB3FFF6D5), Color(0x00FFF6D5)],
+                      stops: [
+                        (0.5 + sweep / 2 - 0.12).clamp(0.0, 1.0).toDouble(),
+                        (0.5 + sweep / 2).clamp(0.0, 1.0).toDouble(),
+                        (0.5 + sweep / 2 + 0.12).clamp(0.0, 1.0).toDouble(),
+                      ],
+                    ).createShader(r),
+                    child: word,
+                  );
+
+            return Container(
+              width: double.infinity,
+              height: double.infinity,
+              decoration: const BoxDecoration(
+                gradient: RadialGradient(
+                  radius: 1.1,
+                  colors: [Color(0xFF221E17), ink],
+                ),
+              ),
+              child: Stack(
+                alignment: Alignment.center,
                 children: [
-                  AnimatedBuilder(
-                    animation: Listenable.merge([_photo, _glow]),
-                    builder: (context, _) {
-                      final appear = _seg(0.0, 0.5, Curves.easeOut);
-                      final scale = 0.8 + 0.2 * _seg(0.0, 0.7, Curves.easeOutBack);
-                      final ring = _seg(0.1, 1.0, Curves.easeInOutCubic);
-                      final glow = 0.25 + 0.15 * _glow.value;
-                      return Opacity(
-                        opacity: appear.clamp(0.0, 1.0).toDouble(),
-                        child: Transform.scale(
-                          scale: scale,
-                          child: SizedBox(
-                            width: 230,
-                            height: 230,
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                Container(
-                                  width: 190,
-                                  height: 190,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    boxShadow: [
-                                      BoxShadow(color: gold.withAlpha((glow.clamp(0.0, 1.0) * 255).round()), blurRadius: 60, spreadRadius: 8),
-                                    ],
-                                  ),
-                                ),
-                                ClipOval(
-                                  child: SizedBox(
-                                    width: 190,
-                                    height: 190,
-                                    child: Image.asset(
-                                      'assets/owner.jpg',
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => const _Monogram(),
-                                    ),
-                                  ),
-                                ),
-                                CustomPaint(size: const Size(230, 230), painter: _RingPainter(ring)),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    },
+                  // golden rays
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: _RaysPainter(
+                        rotation: _rays.value * 2 * math.pi,
+                        strength: raysIn * (0.75 + 0.25 * breath),
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 40),
-                  const ElmansyLogo(scale: 0.95, delay: Duration(milliseconds: 1500)),
+                  // soft glow behind the word
+                  Opacity(
+                    opacity: (raysIn * (0.55 + 0.25 * breath)).clamp(0.0, 1.0).toDouble(),
+                    child: Container(
+                      width: 320,
+                      height: 140,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(140),
+                        boxShadow: const [
+                          BoxShadow(color: Color(0x40C9A24B), blurRadius: 90, spreadRadius: 10),
+                        ],
+                      ),
+                    ),
+                  ),
+                  // the word, spinning in around its vertical axis
+                  Opacity(
+                    opacity: appear,
+                    child: Transform(
+                      alignment: Alignment.center,
+                      transform: Matrix4.identity()
+                        ..setEntry(3, 2, 0.0009)
+                        ..rotateY(angle),
+                      child: Transform.scale(
+                        scale: scale,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: FittedBox(fit: BoxFit.scaleDown, child: shined),
+                        ),
+                      ),
+                    ),
+                  ),
+                  // thin golden line under the word
+                  Transform.translate(
+                    offset: const Offset(0, 52),
+                    child: Opacity(
+                      opacity: raysIn,
+                      child: Container(
+                        width: 220 * raysIn,
+                        height: 1.4,
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(colors: [Color(0x00C9A24B), gold, Color(0x00C9A24B)]),
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
   }
 }
 
-class _Monogram extends StatelessWidget {
-  const _Monogram();
-  @override
-  Widget build(BuildContext context) => Container(
-        decoration: const BoxDecoration(gradient: goldGradient),
-        alignment: Alignment.center,
-        child: const Text(
-          'EM',
-          style: TextStyle(fontFamily: 'Cardo', fontSize: 64, fontWeight: FontWeight.w700, color: ink),
-        ),
-      );
-}
+/// Wide, very soft golden beams around the centre, slowly turning.
+class _RaysPainter extends CustomPainter {
+  final double rotation;
+  final double strength; // 0..1
+  _RaysPainter({required this.rotation, required this.strength});
 
-class _RingPainter extends CustomPainter {
-  final double t;
-  _RingPainter(this.t);
+  static const int _beams = 12;
 
   @override
-  void paint(Canvas c, Size s) {
-    final rect = Offset.zero & s;
-    final outer = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 4
-      ..strokeCap = StrokeCap.round
-      ..shader = const SweepGradient(
-        colors: [goldDark, goldLight, gold, goldLight, goldDark],
-        transform: GradientRotation(-math.pi / 2),
-      ).createShader(rect);
-    c.drawArc(rect.deflate(3), -math.pi / 2, 2 * math.pi * t, false, outer);
-    final thin = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2
-      ..color = gold.withAlpha(((0.55 * t).clamp(0.0, 1.0) * 255).round());
-    c.drawCircle(rect.center, s.width / 2 - 14, thin);
+  void paint(Canvas canvas, Size size) {
+    if (strength <= 0) return;
+    final c = size.center(Offset.zero);
+    final radius = size.longestSide * 0.8;
+    final rect = Rect.fromCircle(center: Offset.zero, radius: radius); // shader space after translate
+    final paint = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          gold.withAlpha((70 * strength).round()),
+          gold.withAlpha((28 * strength).round()),
+          gold.withAlpha(0),
+        ],
+        stops: const [0.0, 0.35, 1.0],
+      ).createShader(rect)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18);
+
+    canvas.save();
+    canvas.translate(c.dx, c.dy);
+    canvas.rotate(rotation);
+    const step = 2 * math.pi / _beams;
+    for (var i = 0; i < _beams; i++) {
+      final a = i * step;
+      final w = step * (i.isEven ? 0.34 : 0.2); // alternate wide / narrow beams
+      final path = Path()
+        ..moveTo(0, 0)
+        ..lineTo(math.cos(a - w / 2) * radius, math.sin(a - w / 2) * radius)
+        ..lineTo(math.cos(a + w / 2) * radius, math.sin(a + w / 2) * radius)
+        ..close();
+      canvas.drawPath(path, paint);
+    }
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(covariant _RingPainter old) => old.t != t;
+  bool shouldRepaint(covariant _RaysPainter old) => old.rotation != rotation || old.strength != strength;
 }

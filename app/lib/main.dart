@@ -307,6 +307,7 @@ class _GameScreenState extends State<GameScreen> {
   String? _endTitle;
   String _endBody = '';
   bool _canRematch = false;
+  DateTime? _nextAt; // next round starts automatically at this time
   bool _rematchWaiting = false;
   bool _oppRematch = false;
 
@@ -455,11 +456,17 @@ class _GameScreenState extends State<GameScreen> {
       _endTitle = title;
       _endBody = body;
       _canRematch = rematch;
+      _nextAt = null;
     });
   }
 
   void _onTick() {
-    if (_disposed || !mounted || _waiting || _over || _turnDeadline == null) return;
+    if (_disposed || !mounted || _waiting) return;
+    if (_over) {
+      if (_nextAt != null && _endTitle != null) setState(() {}); // round countdown
+      return;
+    }
+    if (_turnDeadline == null) return;
     final left = _turnDeadline!.difference(DateTime.now()).inMilliseconds;
     if (_myTurn && left < 5000 && left > 0 && !_warned) {
       _warned = true;
@@ -520,9 +527,10 @@ class _GameScreenState extends State<GameScreen> {
       case 'opponent_left':
         if (_over && _endTitle != null) {
           // keep the result on screen, just stop offering a rematch
-          if (_canRematch) {
+          if (_canRematch || _nextAt != null) {
             setState(() {
               _canRematch = false;
+              _nextAt = null;
               _endBody += '\n\n$_oppName left the table.';
             });
           }
@@ -558,7 +566,7 @@ class _GameScreenState extends State<GameScreen> {
     if (placed && newBoard.isNotEmpty) _lastByMe = !(m['turn'] as bool);
     _endTimer?.cancel();
     if (placed && newBoard.isNotEmpty) {
-      Future.delayed(const Duration(milliseconds: 380), () {
+      Future.delayed(const Duration(milliseconds: kTileLandMs), () {
         if (!_disposed) {
           Sfx.clack();
           HapticFeedback.lightImpact();
@@ -573,6 +581,7 @@ class _GameScreenState extends State<GameScreen> {
       _reconnecting = false;
       _over = false;
       _endTitle = null;
+      _nextAt = null;
       _rematchWaiting = false;
       _oppRematch = false;
       _hand = _tiles(m['hand']);
@@ -606,6 +615,7 @@ class _GameScreenState extends State<GameScreen> {
     if (m['oppName'] is String && (m['oppName'] as String).isNotEmpty) _oppName = m['oppName'] as String;
     final opp = _tiles(m['oppHand']).map((t) => '[${t[0]}|${t[1]}]').join(' ');
     final pts = (m['points'] ?? 0) as int;
+    final nextIn = (m['nextIn'] ?? 0) as int;
 
     String title, body;
     if (reason == 'forfeit') {
@@ -620,6 +630,7 @@ class _GameScreenState extends State<GameScreen> {
       body = '$why\nRound points: $pts$who\nOpponent tiles: ${opp.isEmpty ? '-' : opp}';
       if (!matchOver && r == 'win') body += '\nYou open the next round.';
       if (!matchOver && r == 'lose') body += '\n$_oppName opens the next round.';
+      if (!matchOver && r == 'draw') body += '\nThe highest double opens the next round.';
     }
     if (matchOver && !resumed) Prefs.recordMatch(won: r == 'win', online: !_isBot);
 
@@ -642,7 +653,8 @@ class _GameScreenState extends State<GameScreen> {
       _target = (m['target'] ?? _target) as int;
       _matchOver = matchOver;
       _endBody = body;
-      _canRematch = reason != 'forfeit';
+      _nextAt = (!matchOver && nextIn > 0) ? DateTime.now().add(Duration(milliseconds: nextIn)) : null;
+      _canRematch = matchOver && reason != 'forfeit'; // rounds continue by themselves; only a new match needs a tap
       _rematchWaiting = false;
     });
   }
@@ -1011,6 +1023,7 @@ class _GameScreenState extends State<GameScreen> {
               const SizedBox(height: 14),
               Text(_endBody, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
               const SizedBox(height: 24),
+              if (_nextAt != null) _nextRoundCountdown(),
               if (_canRematch)
                 SizedBox(
                   width: 240,
@@ -1020,9 +1033,7 @@ class _GameScreenState extends State<GameScreen> {
                     onPressed: _rematchWaiting || _reconnecting ? null : _rematch,
                     label: Text(_rematchWaiting
                         ? 'Waiting for opponent...'
-                        : (_oppRematch
-                            ? (_matchOver ? 'Accept new match' : 'Accept next round')
-                            : (_matchOver ? 'New match' : 'Next round'))),
+                        : (_oppRematch ? 'Accept new match' : 'New match')),
                   ),
                 ),
               if (_canRematch && _oppRematch && !_rematchWaiting)
@@ -1036,7 +1047,7 @@ class _GameScreenState extends State<GameScreen> {
                 height: 50,
                 child: OutlinedButton(
                   onPressed: () async {
-                    if (!_matchOver && _canRematch && !_isBot) {
+                    if (!_matchOver && _nextAt != null && !_isBot) {
                       if (!await _confirmLeaveBetweenRounds()) return;
                     }
                     _leave();
@@ -1049,6 +1060,28 @@ class _GameScreenState extends State<GameScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _nextRoundCountdown() {
+    final left = _nextAt!.difference(DateTime.now()).inMilliseconds;
+    final secs = (left / 1000).ceil().clamp(0, 5);
+    final v = (left / 5000).clamp(0.0, 1.0).toDouble();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(children: [
+        SizedBox(
+          width: 64,
+          height: 64,
+          child: Stack(alignment: Alignment.center, children: [
+            CircularProgressIndicator(value: v, strokeWidth: 3, color: gold, backgroundColor: Colors.white12),
+            Text(secs > 0 ? '$secs' : '…',
+                style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: gold)),
+          ]),
+        ),
+        const SizedBox(height: 8),
+        const Text('Next round is starting', style: TextStyle(color: Colors.white60)),
+      ]),
     );
   }
 

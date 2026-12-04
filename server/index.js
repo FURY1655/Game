@@ -11,6 +11,7 @@ const { WebSocketServer } = require('ws');
 const PORT = process.env.PORT || 8080;
 const TURN_MS = Number(process.env.TURN_MS || 25000); // time per turn before auto-move
 const GRACE_MS = Number(process.env.GRACE_MS || 60000); // how long a dropped player may reconnect
+const NEXT_ROUND_MS = Number(process.env.NEXT_ROUND_MS || 6200); // next round starts by itself (~1s for the last tile + 5s countdown)
 const TARGETS = [51, 101, 151, 201];
 const RULES = ['draw', 'block'];
 const LEVELS = ['easy', 'normal', 'hard'];
@@ -194,7 +195,7 @@ class Game {
   forfeit(leaverIdx) {
     if (this.over && this.matchOver) return;
     const w = 1 - leaverIdx;
-    if (this.over) { this.over = false; } // between rounds: re-open so end() can award the match
+    if (this.over) { this.over = false; clearTimeout(this.nextTimer); } // between rounds: re-open so end() can award the match
     this.end(w, 'forfeit', 0, true);
   }
 
@@ -202,7 +203,7 @@ class Game {
     if (this.over) return;
     this.over = true;
     if (!this.ended) { this.ended = true; Game.live--; }
-    clearTimeout(this.timer); clearTimeout(this.botTimer);
+    clearTimeout(this.timer); clearTimeout(this.botTimer); clearTimeout(this.nextTimer);
     this.roundWinner = winner;
     if (winner >= 0) {
       this.players[winner].score += points;
@@ -213,11 +214,21 @@ class Game {
       const msg = {
         type: 'over', result: winner === -1 ? 'draw' : (winner === i ? 'win' : 'lose'), reason, points, oppHand: o.hand,
         myWins: p.wins, oppWins: o.wins, myScore: p.score, oppScore: o.score, target: this.opts.target, matchOver: this.matchOver,
+        nextIn: this.matchOver ? 0 : NEXT_ROUND_MS,
       };
       p.lastOver = msg;
       p.game = null; p.last = this;
       send(p, msg);
     });
+    // match still going: the next round starts automatically for both players
+    if (!this.matchOver) {
+      this.nextAt = Date.now() + NEXT_ROUND_MS;
+      this.nextTimer = setTimeout(() => {
+        const [a, b] = this.players;
+        if (a.last !== this || b.last !== this || a.opp !== b) return; // someone left
+        new Game(a, b, this.opts, false, this.roundWinner >= 0 ? this.roundWinner : null);
+      }, NEXT_ROUND_MS);
+    }
   }
 
   // ---- bot / auto-move brain ----
@@ -291,7 +302,8 @@ const sendResume = (p) => {
   const o = p.opp;
   if (p.game) send(p, p.game.stateFor(p.idx));
   else if (p.lastOver) {
-    send(p, { ...p.lastOver, resumed: true, oppName: o ? o.name : '' });
+    const left = p.last && !p.last.matchOver ? Math.max(0, (p.last.nextAt || 0) - Date.now()) : 0;
+    send(p, { ...p.lastOver, resumed: true, oppName: o ? o.name : '', nextIn: left });
     if (o && o.wantRematch && !o.bot) send(p, { type: 'rematch_offer' });
     if (p.wantRematch) send(p, { type: 'rematch_wait' });
     if (!o) send(p, { type: 'opponent_left' });
@@ -382,9 +394,9 @@ wss.on('connection', (ws) => {
     if (m.type === 'rematch') {
       const g = p.last, o = p.opp;
       if (!g || p.game) return;
+      if (!g.matchOver) return; // next round starts by itself
       if (!o) { send(p, { type: 'opponent_left' }); return; }
-      const starter = g.matchOver || g.roundWinner < 0 ? null : g.roundWinner;
-      if (o.wantRematch) { new Game(g.players[0], g.players[1], g.opts, g.matchOver, starter); return; }
+      if (o.wantRematch) { new Game(g.players[0], g.players[1], g.opts, true, null); return; }
       p.wantRematch = true;
       send(p, { type: 'rematch_wait' });
       send(o, { type: 'rematch_offer' });

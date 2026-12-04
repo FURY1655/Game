@@ -216,8 +216,8 @@ class TableBoard extends StatelessWidget {
             final t = board[slot.index];
             return AnimatedPositioned(
               key: ValueKey('$round-${math.min(t[0], t[1])}-${math.max(t[0], t[1])}'),
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeOutCubic,
+              duration: const Duration(milliseconds: 550),
+              curve: Curves.easeInOutCubic,
               left: slot.x,
               top: slot.y,
               child: _FlyIn(
@@ -235,7 +235,8 @@ class TableBoard extends StatelessWidget {
       });
 }
 
-/// Runs once when a tile first lands: flies in from the player, tilted, then slams down.
+/// Runs once when a tile first lands: glides in on a soft arc from the player who played it,
+/// settles gently onto the felt and leaves a short golden glow.
 class _FlyIn extends StatefulWidget {
   final Offset from;
   final Widget child;
@@ -244,10 +245,16 @@ class _FlyIn extends StatefulWidget {
   State<_FlyIn> createState() => _FlyInState();
 }
 
+/// Time (ms) from a tile starting to move until it touches the table. Sounds are synced to this.
+const int kTileLandMs = 660;
+
 class _FlyInState extends State<_FlyIn> with SingleTickerProviderStateMixin {
+  static const int _totalMs = 1100;
+  static const double _land = kTileLandMs / _totalMs; // ~0.6
   late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
+      AnimationController(vsync: this, duration: const Duration(milliseconds: _totalMs));
   late final Offset _from = widget.from;
+  late final double _spin = _from.dx >= 0 ? 1.0 : -1.0;
 
   @override
   void initState() {
@@ -266,18 +273,54 @@ class _FlyInState extends State<_FlyIn> with SingleTickerProviderStateMixin {
         animation: _c,
         child: widget.child,
         builder: (context, child) {
-          final t = Curves.easeInOutCubic.transform(_c.value);
-          final left = 1 - t;
-          final lift = math.sin(math.pi * t);
-          return Transform.translate(
-            offset: _from * left - Offset(0, lift * 40),
-            child: Transform(
-              alignment: Alignment.center,
-              transform: Matrix4.identity()
-                ..setEntry(3, 2, 0.002)
-                ..rotateX(left * 0.9)
-                ..rotateZ(left * 0.6),
-              child: Transform.scale(scale: 1 + lift * 0.45, child: child),
+          final v = _c.value;
+          // 1) glide
+          final u = (v / _land).clamp(0.0, 1.0).toDouble();
+          final e = Curves.easeOutCubic.transform(u);
+          final rest = 1 - e;
+          final arc = math.sin(math.pi * u) * 16;
+          // 2) settle: a tiny press into the felt right after touching down
+          final s = ((v - _land) / 0.14).clamp(0.0, 1.0).toDouble();
+          final press = math.sin(math.pi * s) * 0.035;
+          final scale = 1 + 0.10 * rest - press;
+          // 3) golden glow that fades out after landing
+          final g = v < _land - 0.04 ? 0.0 : (1 - ((v - _land) / (1 - _land)).clamp(0.0, 1.0)).toDouble();
+          final glow = Curves.easeOut.transform(g) * (v < _land ? (v - _land + 0.04) / 0.04 : 1);
+          final fade = (v / 0.12).clamp(0.0, 1.0).toDouble();
+
+          return Opacity(
+            opacity: fade,
+            child: Transform.translate(
+              offset: _from * rest - Offset(0, arc),
+              child: Transform(
+                alignment: Alignment.center,
+                transform: Matrix4.identity()
+                  ..setEntry(3, 2, 0.0012)
+                  ..rotateX(rest * 0.35)
+                  ..rotateZ(rest * 0.14 * _spin),
+                child: Transform.scale(
+                  scale: scale,
+                  child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(8),
+                    boxShadow: [
+                      BoxShadow(
+                        color: gold.withAlpha((glow.clamp(0.0, 1.0) * 150).round()),
+                        blurRadius: 16,
+                        spreadRadius: 1,
+                      ),
+                      // shadow grows as the tile comes down
+                      BoxShadow(
+                        color: Colors.black.withAlpha((40 + 60 * e).round()),
+                        blurRadius: 4 + 10 * rest,
+                        offset: Offset(0, 2 + 10 * rest),
+                      ),
+                    ],
+                  ),
+                  child: child,
+                  ),
+                ),
+              ),
             ),
           );
         },
