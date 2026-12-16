@@ -5,8 +5,8 @@ import 'package:photo_manager_image_provider/photo_manager_image_provider.dart';
 import 'actions.dart';
 import 'main.dart' show gold;
 
-class Thumb extends StatelessWidget {
-  const Thumb({
+class MediaThumb extends StatelessWidget {
+  const MediaThumb({
     super.key,
     required this.asset,
     required this.onTap,

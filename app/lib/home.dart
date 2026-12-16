@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:photo_manager/photo_manager.dart';
 import 'package:photo_manager_image_provider/photo_manager_image_provider.dart';
 
@@ -219,7 +219,7 @@ class _MediaPageState extends State<MediaPage> {
       slivers.add(SliverToBoxAdapter(child: _LimitedBanner()));
     }
 
-    Widget tile(AssetEntity a, int index) => Thumb(
+    Widget tile(AssetEntity a, int index) => MediaThumb(
           asset: a,
           fav: gallery.isFav(a),
           selecting: selecting,
