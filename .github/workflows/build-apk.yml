@@ -1,16 +1,14 @@
-# ELMANSY DOMINOS - unzip + build APK on GitHub
+# ELMANSY Gallery - unzip + build APK on GitHub
 #
 # How it works:
 #   1) If you upload a .zip of the project to the repo root, this workflow unzips it,
 #      commits the extracted files, and deletes the zip.
-#   2) It checks the server code, builds the Android APK, and publishes it as:
+#   2) It builds the Android APK and publishes it as:
 #        - an artifact on the workflow run, and
 #        - a GitHub Release (easy to download from your phone).
 #
 # Optional repository settings (Settings -> Secrets and variables -> Actions):
-#   Variables: SERVER_URL          e.g. wss://elmansy-dominos.onrender.com
-#   Secrets:   TURN_URL, TURN_USERNAME, TURN_CREDENTIAL   (better voice chat on mobile data)
-#              DEBUG_KEYSTORE_B64  (keeps the same signing key so updates install over old versions)
+#   Secrets:   DEBUG_KEYSTORE_B64  (keeps the same signing key so updates install over old versions)
 
 name: Build APK
 
@@ -70,23 +68,6 @@ jobs:
             git push
           fi
 
-      # ---------------------------------------------------------------- server check
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Check server code
-        working-directory: server
-        run: |
-          npm install --no-audit --no-fund
-          node --check index.js
-          # start it for a few seconds and hit /health
-          PORT=8099 node index.js & pid=$!
-          sleep 2
-          curl -fsS http://localhost:8099/health
-          kill $pid
-
       # ---------------------------------------------------------------- flutter
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -104,14 +85,12 @@ jobs:
         working-directory: app
         run: |
           set -euo pipefail
-          # optional: owner photo placed at the repo root
-          if [ -f ../owner.jpg ]; then cp ../owner.jpg assets/owner.jpg; fi
           cp android/app/src/main/AndroidManifest.xml /tmp/AndroidManifest.xml
           # fills in everything missing under android/ (gradle files, MainActivity, styles...)
-          flutter create --platforms=android --org com.elmansy --project-name elmansy_dominos .
+          flutter create --platforms=android --org com.elmansy --project-name elmansy_gallery .
           cp /tmp/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           rm -rf test   # template test refers to a sample app that does not exist here
-          # flutter_webrtc / shared_preferences need Android 7.0 (API 24) or newer
+          # keep Android 7.0 (API 24) as the minimum
           for f in android/app/build.gradle android/app/build.gradle.kts; do
             [ -f "$f" ] || continue
             sed -i -E 's/minSdk(Version)?[[:space:]]*=?[[:space:]]*flutter\.minSdkVersion/minSdk = 24/' "$f"
@@ -143,27 +122,19 @@ jobs:
 
       - name: Build APK
         working-directory: app
-        env:
-          SERVER_URL: ${{ vars.SERVER_URL || 'wss://elmansy-dominos.onrender.com' }}
-          TURN_URL: ${{ secrets.TURN_URL }}
-          TURN_USERNAME: ${{ secrets.TURN_USERNAME }}
-          TURN_CREDENTIAL: ${{ secrets.TURN_CREDENTIAL }}
         run: |
           set -euo pipefail
-          flutter build apk --release \
-            --dart-define=SERVER_URL="$SERVER_URL" \
-            --dart-define=TURN_URL="$TURN_URL" \
-            --dart-define=TURN_USERNAME="$TURN_USERNAME" \
-            --dart-define=TURN_CREDENTIAL="$TURN_CREDENTIAL"
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+          flutter build apk --release
           ver=$(grep -E '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
           mkdir -p ../dist
-          cp build/app/outputs/flutter-apk/app-release.apk "../dist/ELMANSY-DOMINOS-v${ver}-build${{ github.run_number }}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "../dist/ELMANSY-Gallery-v${ver}-build${{ github.run_number }}.apk"
           ls -la ../dist
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ELMANSY-DOMINOS-apk
+          name: ELMANSY-Gallery-apk
           path: dist/*.apk
 
       - name: Upload new signing key (private repos only)
@@ -178,6 +149,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: ELMANSY DOMINOS build ${{ github.run_number }}
+          name: ELMANSY Gallery build ${{ github.run_number }}
           body: Android APK built from ${{ github.sha }}. Download the .apk below and install it on your phone.
           files: dist/*.apk
